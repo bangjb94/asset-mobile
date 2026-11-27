@@ -10,6 +10,8 @@
 <meta name="theme-color" content="#f3f4f6" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0d1014" media="(prefers-color-scheme: dark)">
 <meta name="format-detection" content="telephone=no">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; font-src 'self' https://cdn.jsdelivr.net data:; img-src 'self' data: blob:; connect-src 'self' https://script.google.com https://script.googleusercontent.com; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta name="referrer" content="no-referrer">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
@@ -220,6 +222,21 @@ svg{display:block}
 .welcome{max-width:540px;margin:6vh auto 0;text-align:center}
 .welcome .logo{font-size:56px}
 a.lnk{color:var(--accent-text);text-decoration:none;font-weight:600}
+/* 잠금 화면 */
+.lock{position:fixed;inset:0;z-index:100;background:var(--bg);display:flex;align-items:center;justify-content:center;padding:env(safe-area-inset-top) 20px env(safe-area-inset-bottom)}
+.lock[hidden]{display:none}
+.lock-in{width:100%;max-width:320px;text-align:center}
+.lock-ic{font-size:44px}
+.lock-t{font-size:22px;font-weight:800;margin-top:6px}
+.lock-s{font-size:15px;color:var(--text2);margin:8px 0 18px;font-weight:600;min-height:22px}
+.lock-s.err{color:var(--down)}
+.pin-dots{display:flex;gap:14px;justify-content:center;margin-bottom:26px}
+.pin-dots i{width:14px;height:14px;border-radius:50%;border:2px solid var(--text3);display:block}
+.pin-dots i.on{background:var(--text);border-color:var(--text)}
+.pad{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;justify-items:center}
+.pad button{width:74px;height:74px;border-radius:50%;border:1px solid var(--line2);background:var(--card);font-size:28px;font-weight:600;cursor:pointer}
+.pad button.fn{border:0;background:none;font-size:16px;color:var(--text2)}
+.pad button:active{background:var(--card3)}
 </style>
 </head>
 <body>
@@ -248,11 +265,22 @@ a.lnk{color:var(--accent-text);text-decoration:none;font-weight:600}
 <div class="sheet-bg" id="sheetBg"></div>
 <div class="sheet" id="sheet"></div>
 <div class="toast" id="toast"></div>
+<div class="lock" id="lock" hidden>
+  <div class="lock-in">
+    <div class="lock-ic">🔒</div>
+    <div class="lock-t">자산관리</div>
+    <div class="lock-s" id="lockMsg">PIN을 입력하세요</div>
+    <div class="pin-dots" id="pinDots"></div>
+    <div class="pad" id="pinPad"></div>
+    <button class="btn primary" id="bFaceId" style="margin-top:14px" hidden>Face ID로 열기</button>
+    <button class="btn" id="bForgot" style="margin-top:10px;background:none;color:var(--text3);font-size:14px;font-weight:600">PIN을 잊으셨나요?</button>
+  </div>
+</div>
 
 <script>
 'use strict';
 /* =========================================================
-   Doctor Bang 자산관리 — 모바일 (PWA)  v0.3
+   Doctor Bang 자산관리 — 모바일 (PWA)  v0.4
    PC 프로그램(Doctor Bang 자산관리 시스템)의 "전체통합" JSON 형식을 그대로 사용하고
    Apps Script 의 fullBackupPush / fullBackupPull 로 PC와 동기화한다.
    ========================================================= */
@@ -289,6 +317,8 @@ function hashColor(s){ let h=0; for (const ch of String(s)) h=(h*31+ch.charCodeA
 const median = a => { const b=[...a].sort((x,y)=>x-y), m=b.length>>1; return b.length ? (b.length%2 ? b[m] : (b[m-1]+b[m])/2) : 0; };
 
 /* ---------- settings (작은 값만 localStorage) ---------- */
+const AUTH_MSG = '🔒 보안 토큰이 없거나 맞지 않습니다. 설정에서 보안 토큰을 입력하세요';
+const tokQ = () => { const t = (SET.get('token')||'').trim(); return t ? '&t=' + encodeURIComponent(t) : ''; };
 const SET = {
   get(k, d=''){ try { const v = localStorage.getItem('m_'+k); return v===null ? d : v; } catch(e){ return d; } },
   set(k, v){ try { localStorage.setItem('m_'+k, v); } catch(e){} }
@@ -654,7 +684,7 @@ const TABS = [ ['home','홈'], ['hold','보유'], ['trade','거래·수익'], ['
 function renderNav(){
   const html = TABS.map(([k,lb]) => `<button class="tab ${S.view===k?'on':''}" data-tab="${k}">${ICON[k]}${lb}</button>`).join('');
   $('#tabbar').innerHTML = html;
-  $('#side').innerHTML = '<div class="brand">Doctor Bang<br>자산관리 <small>모바일 v0.3</small></div>' + html;
+  $('#side').innerHTML = '<div class="brand">Doctor Bang<br>자산관리 <small>모바일 v0.4</small></div>' + html;
   document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => go(b.dataset.tab));
 }
 function renderHeader(){
@@ -1030,8 +1060,8 @@ async function fetchDivInfo(){
   toast(`📡 ${kr.size+us.size}개 종목 배당 정보 조회 중… (처음엔 1분 가까이 걸릴 수 있습니다)`, 15000);
   const b = $('#bDivInfo'); if (b) { b.disabled = true; b.textContent = '조회 중…'; }
   try {
-    const j = await fetchJson(`${url}${url.includes('?')?'&':'?'}action=dividend&kr=${encodeURIComponent([...kr].join(','))}&us=${encodeURIComponent([...us].join(','))}`, {}, 180000);
-    if (!j.ok) throw new Error(j.error || (j.message ? 'Code.gs에 dividend 분기가 아직 없습니다' : '서버 오류'));
+    const j = await fetchJson(`${url}${url.includes('?')?'&':'?'}action=dividend${tokQ()}&kr=${encodeURIComponent([...kr].join(','))}&us=${encodeURIComponent([...us].join(','))}`, {}, 180000);
+    if (!j.ok) throw new Error(j.error === 'AUTH' ? AUTH_MSG : (j.error || (j.message ? 'Code.gs에 dividend 분기가 아직 없습니다' : '서버 오류')));
     DIVINFO = j; await IDB.put('divinfo', j);
     toast('✅ 배당 정보를 받았습니다' + (j.errors && j.errors.length ? ' · ' + j.errors[0] : ''), 4000);
   } catch(e) { toast('❌ 배당 정보 조회 실패: ' + e.message, 5000); }
@@ -1096,23 +1126,27 @@ function renderMore(){
   <div class="card"><h3>☁️ PC 프로그램과 동기화</h3>
     <div class="field"><label>구글시트 동기화 웹앱 URL (PC 설정 → 📊 구글시트 자동 동기화와 같은 주소)</label><input id="inSync" placeholder="https://script.google.com/macros/s/.../exec" value="${esc(syncUrl)}"></div>
     <div class="field"><label>시세 서버 URL (PC 설정 → 🛰 시세 서버와 같은 주소)</label><input id="inPrice" placeholder="https://script.google.com/macros/s/.../exec" value="${esc(priceUrl)}"></div>
+    <div class="field"><label>🔒 보안 토큰 (PC 설정에 넣은 것과 같은 값)</label><div style="display:flex;gap:6px"><input id="inToken" type="password" autocomplete="off" placeholder="40자리 토큰" value="${esc(SET.get('token'))}" style="flex:1"><button class="btn" id="bTokShow" style="width:auto;padding:0 14px">보기</button></div></div>
     <div class="setrow"><div><div style="font-weight:700">입력 후 자동 업로드</div><div class="small faint">매수·매도·배당을 저장하면 바로 클라우드에 올립니다</div></div><input type="checkbox" class="switch" id="inAuto" ${SET.get('autoPush','1')==='1'?'checked':''}></div>
     <div class="setrow"><div><div style="font-weight:700">앱을 열 때 최신 데이터 확인</div><div class="small faint">PC에서 더 최근에 저장했으면 불러올지 묻습니다</div></div><input type="checkbox" class="switch" id="inAutoPull" ${SET.get('autoPull','1')==='1'?'checked':''}></div>
     <div class="btns two"><button class="btn primary" id="bSave">URL 저장</button><button class="btn" id="bPull">지금 불러오기</button></div>
     <div class="btns"><button class="btn" id="bPush">지금 업로드</button></div>
     <div class="hint">상태: ${META.dirty?'<b style="color:var(--warn)">업로드 안 된 변경사항 있음</b>':'<b>최신</b>'} · 마지막 동기화 ${META.lastCloudDate?new Date(META.lastCloudDate).toLocaleString('ko-KR'):'-'}<br>데이터: ${esc(info)}</div>
   </div>
+  ${lockSettingsCard()}
   <div class="card"><h3>📁 파일로 가져오기·내보내기</h3>
     <div class="small muted" style="margin-bottom:10px">PC의 <b>01 폴더 자동저장/자산관리_전체통합.json</b>을 아이클라우드 드라이브 등으로 옮겨 불러올 수도 있습니다.</div>
     <input type="file" id="inFile" accept=".json,application/json" style="display:none">
     <div class="btns two"><button class="btn" id="bImport">JSON 불러오기</button><button class="btn" id="bExport" ${DB?'':'disabled'}>JSON 내보내기</button></div>
   </div>
-  <div class="card"><h3>ℹ️ 정보</h3><div class="small muted" style="line-height:1.75">Doctor Bang 자산관리 모바일 v0.3<br>PC 프로그램의 "전체통합" 데이터 형식을 그대로 사용합니다. 현금 잔고 연동·가계부·연금 설정은 PC 프로그램에서 관리하세요.<br>⚠️ 웹앱 URL을 아는 사람은 데이터를 읽을 수 있으니 공유하지 마세요.</div>
+  <div class="card"><h3>ℹ️ 정보</h3><div class="small muted" style="line-height:1.75">Doctor Bang 자산관리 모바일 v0.4<br>PC 프로그램의 "전체통합" 데이터 형식을 그대로 사용합니다. 현금 잔고 연동·가계부·연금 설정은 PC 프로그램에서 관리하세요.<br>⚠️ 웹앱 URL을 아는 사람은 데이터를 읽을 수 있으니 공유하지 마세요.</div>
     <div class="btns"><button class="btn danger" id="bReset">이 기기의 데이터 지우기</button></div></div>`;
-  $('#bSave').onclick = () => { SET.set('syncUrl', $('#inSync').value.trim()); SET.set('priceUrl', $('#inPrice').value.trim()); toast('저장했습니다'); };
+  $('#bSave').onclick = () => { SET.set('syncUrl', $('#inSync').value.trim()); SET.set('priceUrl', $('#inPrice').value.trim()); SET.set('token', $('#inToken').value.trim()); toast('저장했습니다'); };
+  $('#bTokShow').onclick = () => { const i = $('#inToken'); i.type = i.type==='password' ? 'text' : 'password'; };
+  bindLockSettings();
   $('#inAuto').onchange = e => SET.set('autoPush', e.target.checked?'1':'0');
   $('#inAutoPull').onchange = e => SET.set('autoPull', e.target.checked?'1':'0');
-  $('#bPull').onclick = () => { SET.set('syncUrl', $('#inSync').value.trim()); cloudPull(true); };
+  $('#bPull').onclick = () => { SET.set('syncUrl', $('#inSync').value.trim()); SET.set('token', $('#inToken').value.trim()); cloudPull(true); };
   $('#bPush').onclick = () => cloudPush(false);
   $('#bImport').onclick = () => $('#inFile').click();
   $('#inFile').onchange = e => importFile(e.target.files[0]);
@@ -1125,10 +1159,11 @@ function renderWelcome(){
     <p class="muted">PC 프로그램과 같은 데이터를 아이폰·아이패드에서 봅니다.</p>
     <div class="field" style="text-align:left"><label>구글시트 동기화 웹앱 URL</label><input id="wSync" placeholder="https://script.google.com/macros/s/.../exec" value="${esc(SET.get('syncUrl'))}"></div>
     <div class="field" style="text-align:left"><label>시세 서버 URL (선택)</label><input id="wPrice" placeholder="https://script.google.com/macros/s/.../exec" value="${esc(SET.get('priceUrl'))}"></div>
+    <div class="field" style="text-align:left"><label>🔒 보안 토큰</label><input id="wToken" type="password" autocomplete="off" placeholder="PC 설정과 같은 40자리 토큰" value="${esc(SET.get('token'))}"></div>
     <div class="btns"><button class="btn primary" id="wGo">클라우드에서 불러오기</button><button class="btn" id="wFile">JSON 파일로 시작</button></div>
     <input type="file" id="wIn" accept=".json,application/json" style="display:none">
     <div class="hint" style="text-align:left">PC 프로그램 [⚙️ 설정 → 📊 구글시트 자동 동기화]에서 <b>"이 URL로 전체 데이터 동기화 사용"</b>이 켜져 있어야 클라우드에 데이터가 올라가 있습니다.</div></div>`;
-  $('#wGo').onclick = () => { SET.set('syncUrl', $('#wSync').value.trim()); SET.set('priceUrl', $('#wPrice').value.trim()); cloudPull(true); };
+  $('#wGo').onclick = () => { SET.set('syncUrl', $('#wSync').value.trim()); SET.set('priceUrl', $('#wPrice').value.trim()); SET.set('token', $('#wToken').value.trim()); cloudPull(true); };
   $('#wFile').onclick = () => $('#wIn').click();
   $('#wIn').onchange = e => { SET.set('priceUrl', $('#wPrice').value.trim()); SET.set('syncUrl', $('#wSync').value.trim()); importFile(e.target.files[0]); };
 }
@@ -1331,7 +1366,8 @@ async function cloudPull(interactive){
   const url = SET.get('syncUrl'); if (!url) { if (interactive) toast('설정에서 동기화 URL을 먼저 입력하세요'); return; }
   if (syncing) return; syncing = true; if (interactive) toast('☁️ 클라우드 확인 중… (첫 호출은 10초 이상 걸릴 수 있습니다)', 6000);
   try {
-    const j = await fetchJson(url + (url.includes('?')?'&':'?') + 'action=fullBackupPull');
+    const j = await fetchJson(url + (url.includes('?')?'&':'?') + 'action=fullBackupPull' + tokQ());
+    if (j.error === 'AUTH') { toast(AUTH_MSG, 5000); return; }
     if (!j.ok || !j.data) { toast('☁️ ' + (j.error || '클라우드에 데이터가 없습니다')); return; }
     const remote = j.backupDate || j.data.backupDate || '';
     if (DB && remote && remote <= META.lastCloudDate) { if (interactive) toast('✅ 이미 최신 상태입니다'); return; }
@@ -1354,7 +1390,8 @@ async function cloudPush(silent){
   if (!silent) toast('☁️ 업로드 중…', 6000);
   try {
     // 충돌 확인: 마지막으로 받은 뒤 PC가 새로 저장했으면 덮어쓰지 않는다
-    const chk = await fetchJson(url + (url.includes('?')?'&':'?') + 'action=fullBackupPull');
+    const chk = await fetchJson(url + (url.includes('?')?'&':'?') + 'action=fullBackupPull' + tokQ());
+    if (chk && chk.error === 'AUTH') throw new Error(AUTH_MSG);
     const remote = chk && chk.ok ? (chk.backupDate || '') : '';
     if (remote && META.lastCloudDate && remote > META.lastCloudDate) {
       syncing = false;
@@ -1362,8 +1399,8 @@ async function cloudPush(silent){
       await cloudPull(true); return;
     }
     DB.backupDate = new Date().toISOString();
-    const j = await fetchJson(url, { method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'}, body: JSON.stringify({ action:'fullBackupPush', data: DB }) }, 90000);
-    if (!j.ok) throw new Error(j.error || '서버 오류');
+    const j = await fetchJson(url, { method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'}, body: JSON.stringify({ action:'fullBackupPush', token: SET.get('token'), data: DB }) }, 90000);
+    if (!j.ok) throw new Error(j.error === 'AUTH' ? AUTH_MSG : (j.error || '서버 오류'));
     META.lastCloudDate = j.backupDate || DB.backupDate; META.dirty = false; META.ops = []; delete META.conflict; await saveLocal();
     $('#btnSync').classList.remove('dirty'); toast('☁️ 클라우드에 저장했습니다 — PC에서 열면 반영됩니다');
     if (S.view==='more') render();
@@ -1436,7 +1473,106 @@ $('#btnSync').onclick = () => META.dirty ? cloudPush(false) : cloudPull(true);
 $('#fab').onclick = openActions;
 let _rw; addEventListener('resize', () => { clearTimeout(_rw); _rw = setTimeout(() => { if (DB && S.view!=='more' && !$('#sheet').classList.contains('open')) render(); }, 200); });
 
+/* ---------- 앱 잠금 (PIN + Face ID) ----------
+   - PIN 은 무작위 salt 와 함께 SHA-256 으로 바꿔 이 기기에만 저장 (원래 숫자는 저장하지 않음)
+   - Face ID 는 이 기기의 패스키(WebAuthn)로 본인 확인만 함 — 서버로 보내는 정보 없음
+   - 잠금은 화면 보호용입니다. 데이터 자체는 iOS 기기 암호화로 보호됩니다. */
+const LOCK = { pin: '', fails: 0, until: 0, mode: 'unlock', first: '' };
+const b64u = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+const ub64u = s => Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/') + '==='.slice((s.length+3)%4)), c => c.charCodeAt(0));
+async function sha(s){ return b64u(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s))); }
+const lockOn = () => !!SET.get('lockHash');
+function showLock(mode='unlock'){
+  LOCK.mode = mode; LOCK.pin = ''; LOCK.first = '';
+  $('#lock').hidden = false; document.activeElement && document.activeElement.blur && document.activeElement.blur();
+  $('#lockMsg').className = 'lock-s';
+  $('#lockMsg').textContent = mode==='set' ? '새 PIN 6자리를 입력하세요' : 'PIN을 입력하세요';
+  $('#bFaceId').hidden = !(mode==='unlock' && SET.get('lockCred'));
+  drawPad(); drawDots();
+  if (mode==='unlock' && SET.get('lockCred')) setTimeout(faceUnlock, 350);
+}
+function hideLock(){ $('#lock').hidden = true; SET.set('lastActive', String(Date.now())); }
+function drawDots(){ $('#pinDots').innerHTML = Array.from({length:6},(_,i)=>`<i class="${i<LOCK.pin.length?'on':''}"></i>`).join(''); }
+function drawPad(){
+  const keys = ['1','2','3','4','5','6','7','8','9', LOCK.mode==='unlock' ? '' : 'cancel','0','del'];
+  $('#pinPad').innerHTML = keys.map(k => k==='' ? '<span></span>' : `<button class="${k.length>1?'fn':''}" data-k="${k}">${k==='del'?'지우기':k==='cancel'?'취소':k}</button>`).join('');
+  $('#pinPad').querySelectorAll('button').forEach(b => b.onclick = () => pinKey(b.dataset.k));
+}
+async function pinKey(k){
+  if (k==='cancel') { hideLock(); render(); return; }
+  if (Date.now() < LOCK.until) return;
+  if (k==='del') { LOCK.pin = LOCK.pin.slice(0,-1); drawDots(); return; }
+  if (LOCK.pin.length >= 6) return;
+  LOCK.pin += k; drawDots();
+  if (LOCK.pin.length < 6) return;
+  const msg = $('#lockMsg');
+  if (LOCK.mode === 'set') {
+    if (!LOCK.first) { LOCK.first = LOCK.pin; LOCK.pin = ''; msg.className='lock-s'; msg.textContent = '한 번 더 입력하세요'; setTimeout(drawDots, 150); return; }
+    if (LOCK.first !== LOCK.pin) { LOCK.first = ''; LOCK.pin = ''; msg.className='lock-s err'; msg.textContent = '두 번 입력한 PIN이 다릅니다. 처음부터 다시 입력하세요'; setTimeout(drawDots, 150); return; }
+    const salt = b64u(crypto.getRandomValues(new Uint8Array(16)));
+    SET.set('lockSalt', salt); SET.set('lockHash', await sha(salt + LOCK.pin));
+    hideLock(); toast('🔒 PIN 잠금을 켰습니다'); render(); return;
+  }
+  const ok = (await sha(SET.get('lockSalt') + LOCK.pin)) === SET.get('lockHash');
+  if (ok) { LOCK.fails = 0; hideLock(); return; }
+  LOCK.fails++; LOCK.pin = '';
+  if (LOCK.fails >= 5) { LOCK.until = Date.now() + 30000; msg.className='lock-s err'; msg.textContent = '5회 틀렸습니다. 30초 뒤 다시 시도하세요'; setTimeout(() => { msg.className='lock-s'; msg.textContent='PIN을 입력하세요'; LOCK.fails = 0; }, 30000); }
+  else { msg.className='lock-s err'; msg.textContent = `PIN이 맞지 않습니다 (${LOCK.fails}/5)`; }
+  setTimeout(drawDots, 150);
+}
+async function faceRegister(){
+  if (!window.PublicKeyCredential) return toast('이 기기에서는 Face ID 등록을 지원하지 않습니다');
+  try {
+    const cred = await navigator.credentials.create({ publicKey: {
+      challenge: crypto.getRandomValues(new Uint8Array(32)),
+      rp: { name: '자산관리', id: location.hostname },
+      user: { id: crypto.getRandomValues(new Uint8Array(16)), name: '자산관리 잠금', displayName: '자산관리 잠금' },
+      pubKeyCredParams: [{ type:'public-key', alg:-7 }, { type:'public-key', alg:-257 }],
+      authenticatorSelection: { authenticatorAttachment:'platform', userVerification:'required', residentKey:'discouraged' },
+      timeout: 60000, attestation: 'none' } });
+    SET.set('lockCred', b64u(cred.rawId)); toast('✅ Face ID를 등록했습니다'); render();
+  } catch(e) { toast('Face ID 등록을 취소했거나 실패했습니다', 3000); }
+}
+async function faceUnlock(){
+  const id = SET.get('lockCred'); if (!id || $('#lock').hidden) return;
+  try {
+    await navigator.credentials.get({ publicKey: { challenge: crypto.getRandomValues(new Uint8Array(32)), rpId: location.hostname,
+      allowCredentials: [{ type:'public-key', id: ub64u(id), transports:['internal','hybrid'] }], userVerification:'required', timeout: 60000 } });
+    LOCK.fails = 0; hideLock();
+  } catch(e) { /* 취소 시 PIN 으로 */ }
+}
+$('#bFaceId').onclick = faceUnlock;
+$('#bForgot').onclick = async () => {
+  if (!confirm('PIN을 잊으셨다면, 이 기기에 저장된 자산 데이터와 잠금 설정을 지우고 처음부터 다시 불러와야 합니다.\n(클라우드·PC 데이터는 그대로이며, 다시 불러올 때 보안 토큰이 필요합니다)\n\n지울까요?')) return;
+  try { await IDB.put('db', null); await IDB.put('meta', { lastCloudDate:'', dirty:false }); await IDB.put('divinfo', null); } catch(e){}
+  ['lockHash','lockSalt','lockCred','token'].forEach(k => { try { localStorage.removeItem('m_'+k); } catch(e){} });
+  location.reload();
+};
+function lockSettingsCard(){
+  const on = lockOn(), face = !!SET.get('lockCred'), t = SET.get('lockAfter','60');
+  return `<div class="card"><h3>🔒 앱 잠금</h3>
+    <div class="setrow"><div><div style="font-weight:700">PIN 잠금</div><div class="small faint">${on?'켜짐 · 앱을 열 때 PIN(6자리)을 묻습니다':'꺼짐'}</div></div><button class="btn" id="bPin" style="width:auto;padding:10px 14px">${on?'PIN 변경':'PIN 설정'}</button></div>
+    <div class="setrow"><div><div style="font-weight:700">Face ID</div><div class="small faint">${!on?'PIN을 먼저 설정하세요':face?'등록됨 · 실패하면 PIN으로 열 수 있습니다':'등록 안 됨'}</div></div><button class="btn" id="bFace" style="width:auto;padding:10px 14px" ${on?'':'disabled'}>${face?'다시 등록':'등록'}</button></div>
+    <div class="setrow"><div><div style="font-weight:700">다시 잠그는 시간</div><div class="small faint">다른 앱으로 나갔다가 돌아왔을 때</div></div>
+      <select class="sel" id="selLockAfter">${[['0','바로'],['60','1분'],['300','5분'],['900','15분']].map(([v,l])=>`<option value="${v}" ${t===v?'selected':''}>${l}</option>`).join('')}</select></div>
+    ${on?'<div class="btns"><button class="btn danger" id="bLockOff">잠금 끄기</button></div>':''}
+  </div>`;
+}
+function bindLockSettings(){
+  if ($('#bPin')) $('#bPin').onclick = () => showLock('set');
+  if ($('#bFace')) $('#bFace').onclick = faceRegister;
+  if ($('#selLockAfter')) $('#selLockAfter').onchange = e => SET.set('lockAfter', e.target.value);
+  if ($('#bLockOff')) $('#bLockOff').onclick = () => { if (!confirm('앱 잠금을 끌까요?')) return; ['lockHash','lockSalt','lockCred'].forEach(k => SET.set(k,'')); try { ['lockHash','lockSalt','lockCred'].forEach(k=>localStorage.removeItem('m_'+k)); } catch(e){} toast('잠금을 껐습니다'); render(); };
+}
+document.addEventListener('visibilitychange', () => {
+  if (!lockOn()) return;
+  if (document.hidden) { if ($('#lock').hidden) SET.set('lastActive', String(Date.now())); return; }
+  const gap = (Date.now() - Number(SET.get('lastActive','0'))) / 1000;
+  if ($('#lock').hidden && gap >= Number(SET.get('lockAfter','60'))) showLock('unlock');
+});
+
 (async function init(){
+  if (lockOn()) showLock('unlock');
   try { DB = await IDB.get('db') || null; META = await IDB.get('meta') || META; DIVINFO = await IDB.get('divinfo') || null; XP = await IDB.get('xprices') || {}; } catch(e) { console.warn(e); }
   render();
   if (DB && SET.get('autoPull','1')==='1' && SET.get('syncUrl')) setTimeout(() => cloudPull(false), 600);
