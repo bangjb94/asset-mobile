@@ -1,5 +1,5 @@
 // 앱 화면만 캐시(오프라인 실행용). 자산 데이터는 IndexedDB에만 저장되며 캐시하지 않음.
-const CACHE = 'asset-mobile-v0.4';
+const CACHE = 'asset-mobile-v0.5';
 const FILES = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES))); self.skipWaiting(); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k))))); self.clients.claim(); });
